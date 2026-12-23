@@ -1,93 +1,133 @@
-# PCL 战团版（PCL Warband）
+# PCL 战团版 · Rust 重写
 
-> 一个基于 [PCL2](https://github.com/Hex-Dragon/PCL2) 源码的**第三方二次创作**：保留 PCL2 的界面、主题、设置体系与更新框架，把「启动什么」从 Minecraft 换成**《骑马与砍杀：战团》（Mount & Blade Warband）+ WSE2**。
+> 用 Rust 重写 [WWL221/PCL-Warband](https://github.com/WWL221/PCL-Warband)：保留原来的「《骑马与砍杀：战团》+ WSE2」功能，把 VB.NET / WPF 的 PCL2 二次创作换成一个**单文件、无 .NET 依赖**的 Windows 桌面启动器。
+>
+> 界面用 eframe / egui 重画；Warband 相关的逻辑逐项对照原版移植，并补充了测试。
 
-![界面预览](docs/preview.png)
+![战团页](docs/screenshot-warband.png)
+
+![下载页](docs/screenshot-download.png)
+
+<sub>截图来自演示环境（模拟游戏目录 / 示例模块），不是真实游戏安装。</sub>
+
+## 这是什么
+
+原版 PCL-Warband 是建立在 [PCL2](https://github.com/Hex-Dragon/PCL2) 上的第三方修改版，用 PCL2 的界面给《骑马与砍杀：战团》和 WSE2 做了一个启动器。
+这次重写只保留了与 Warband 有关的部分，原来的 PCL2 框架（Minecraft、登录、更新器、各种主题等）没有移植。
 
 | | |
 |---|---|
-| 上游 | [Hex-Dragon/PCL2](https://github.com/Hex-Dragon/PCL2)（作者：龙腾猫跃） |
-| 本作性质 | 第三方修改版，与 PCL 官方、TaleWorlds、WSE2 作者均无关联 |
-| 技术栈 | 沿用上游：VB.NET / WPF / .NET Framework 4.8（项目文件已改为 SDK 风格，可不装 Visual Studio 直接 `dotnet build`） |
-| 许可 | 继续适用上游《PCL 分发有限许可》与《PCL 存储库合理使用指南》，见 [LICENCE](LICENCE) |
+| 上游 | [WWL221/PCL-Warband](https://github.com/WWL221/PCL-Warband) |
+| 技术栈 | Rust（edition 2024）+ eframe 0.38 / egui 0.38，单 exe，GNU 工具链即可编 |
+| 平台 | Windows 10 / 11 x64 |
+| 许可 | MIT（本重写代码）；PCL 相关声明见 [LICENCE](LICENCE) |
 
-## 它做了什么
+## 功能
 
-在 PCL2 的框架里新增一个「战团」主页面（顶部导航第 6 个标签），并把战团 / WSE2 的启动链路接到 PCL 的页面、控件、设置与提示体系上：
-
-1. **直接调用 WSE2 自带的三个构建**，不注入、不替换、不改动任何游戏文件，因此 WSE2 的性能特性（多线程渲染、Bullet/Havok 物理、LuaJIT 脚本扩展）原样保留：
-   - `mb_warband_wse2.exe --module "<模块文件夹名>" --no-intro`
-   - `mb_warband_wse2_x64.exe --module "<模块文件夹名>" --no-intro`
-   - `mb_warband_wse2_dedicated[_x64].exe --config-path server_config.ini -r "<模块文件夹名>.txt" --module "<模块文件夹名>"`
-2. **自动定位游戏**：读 Steam 注册表 + `libraryfolders.vdf`，兜底扫盘符，找不到可手动选目录。
-3. **模块扫描**：遍历 `Modules\*`，解析 `module.ini` 的 `module_name` / `compatible_with_warband`，统计 `Resource` 体积并按体积排序提示。
-4. **下载页（PCL 风格）**：粘贴 HTTP(S) 直链即可下载，**多线程分片 + 断点续传**（暂停、退出启动器后再继续都从断点接着下），保存目录默认是 Modules，可勾选"完成后解压到模块目录"；网盘分享页需先转成直链，页面里有说明与各网盘入口。
-      - **WSE2 已内置于 exe**：战团页点「一键安装 WSE2」即把 mb_warband_wse2*.exe、steam_api_wse2.dll、modex_wse2.dll 释放进游戏目录（已存在的会备份为 *.bak_pwl_时间戳），玩家不必自己去找 WSE2 安装包；也可用「从 zip 安装…」换成别的 WSE2 版本。WSE2 官方发布页见 Taleworlds 论坛原帖。
-   - 命令行也能用：Plain Craft Launcher 2.exe --warband-download <url> [保存目录]（无界面下载）
-   - 无界面启动：Plain Craft Launcher 2.exe --warband-launch
-5. **WSE2 配置中心**：直接编辑 `Documents\Mount&Blade Warband WSE2\rgl_config.ini`，提供低配 / 均衡 / 高画质三套预设与 16 个关键项（按需纹理、纹理质量、MSAA、帧率上限、阴影贴图、尸体/布娃娃上限、任务线程数、FXAA、声音滤波……）。写入前**自动备份**，再用临时文件**原子替换**，避免写坏配置。
-5. **启动前体检**：`steam_appid.txt` 是否为 48700、WSE2 依赖 DLL 是否齐全、32 位构建的 2GB 地址空间风险、模块里 ≥512MB 的畸形 `.brf` 告警。
-6. **崩溃速诊**：读 `rgl_log.txt` 尾部，按已知特征给出人话结论（`0xE0000006` 内存耗尽、面部网格缺失被升级成致命错误、Bullet 多线程碰撞访问违例、模块与本体版本不匹配……）。
+- **游戏目录**：读 Steam 注册表 → `libraryfolders.vdf` → 固定盘符兜底自动定位 `steamapps\common\MountBlade Warband`，也可以「浏览…」手动选。
+- **模块扫描**：遍历 `Modules\*`，解析 `module.ini` 的 `module_name` / 兼容版本，统计 `Resource` 体积；支持模块预览图（`preview / module_preview / art / logo / main`）并允许「更换图片 / 清除」自定义图片。
+- **WSE2 启动**：与 WSE2 官方启动器一致的命令行；`--module` 放最后、模块名不加引号（WSE2 的解析器不剥引号）。工作目录为游戏根目录，附加参数按原样追加。界面提供 x86 / x64 两档，和旧版一致。
+- **启动前体检**：核对游戏目录、exe、`steam_appid.txt`（48700）、WSE2 依赖 DLL、模块 `module.ini`、32 位 2GB 内存风险、≥512MB 的异常 `.brf`、WSE2 配置是否存在等。
+- **崩溃速诊**：读 `rgl_log.txt` 末尾 400 行，按内存耗尽 / 缺网格 / 物理碰撞 / 版本不匹配等已知特征给出结论。
+- **WSE2 配置中心**：16 个关键项（纹理、MSAA、阴影、尸体数量、物理线程、FXAA、声音……）+ 低配 / 均衡 / 高画质三套预设；写前自动备份（保留最近 10 份），临时文件原子替换。
+- **内置 WSE2 载荷**：`assets/wse2-payload.zip` 里带 4 个 exe + 2 个 DLL；「一键安装 WSE2」释放到游戏目录，已有的同名文件备份为 `*.bak_pwl_<时间戳>`。也支持从本地 zip 安装（只认白名单里的 6 个文件名，不信任 zip 路径）。
+- **下载器**：HTTP/HTTPS 直链多线程分片（最多 16 线程）、`Range` 探测、`.pwl.json` 元数据、原地断点续传（退出启动器后仍可继续）；支持暂停 / 继续 / 取消 / 打开位置，完成后可选解压 zip。支持网盘分享页识别与提示。
+- **命令行**：沿用原版的 `--warband-*` 开关（见下）。
+- **设置兼容**：直接读写原版的 `%APPDATA%\PCL Warband\warband.txt`，旧设置可以继续用。
 
 ## 构建
 
-不需要 Visual Studio，只要 .NET SDK（10.0 已测试）：
+环境（实测）：Windows x64、Rust `1.100.1`（`stable-x86_64-pc-windows-gnu`）、MSYS2 mingw-w64 binutils 2.47。
+
+> 为什么还要 MinGW binutils？Rust 的 `windows-gnu` 目标现在用 raw-dylib；rustc 会调用 dlltool 生成导入库，而 dlltool 又需要同目录或 PATH 里的 `as.exe`。`rust-mingw` 自带的 dlltool 只有一半，所以用 GNU 工具链编 Windows GUI 前需要完整 binutils。
 
 ```powershell
-git clone https://github.com/WWL221/PCL-Warband.git
-cd PCL-Warband
-dotnet build "Plain Craft Launcher 2\Plain Craft Launcher 2.vbproj" -c Release
+# 本机 Rust 放在 E:\ai\rust（见 E:\ai\rust\README.md）
+. E:\ai\rust\env.ps1
+
+# 首次：把 MSYS2 的 mingw-w64 binutils 及运行 DLL 下到 .toolchain\（已做过可跳过）
+.\scripts\fetch-mingw-binutils.ps1
+
+# 每个新 PowerShell 会话：加载 Rust 环境 + 把 binutils 加进 PATH
+. .\scripts\dev-env.ps1
+cargo build --release
+# 产物：target\release\pcl-warband.exe（已内嵌 WSE2 载荷与图标）
 ```
 
-产物：`Plain Craft Launcher 2\bin\Release\net48\Plain Craft Launcher 2.exe`（需要 .NET Framework 4.8，Windows 10 1809+ 自带）。
+`fetch-mingw-binutils.ps1` 从 `repo.msys2.org/mingw/mingw64/` 下载 binutils 2.47 及 zlib / zstd / gettext-runtime / libiconv 的 DLL，并解到 `.toolchain\`（这些文件体积较大，已在 `.gitignore` 里，不随仓库提交）。需要 Python 3 + `zstandard` 模块来解 `.tar.zst`。已经装好 MSYS2 的话，也可以直接把 `C:\msys64\mingw64\bin` 加到 PATH。
 
-想一步装好并建桌面快捷方式（会把程序复制到固定目录，避免被重新构建冲掉）：
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\install-desktop-shortcut.ps1
-# 自定义安装目录：
-powershell -ExecutionPolicy Bypass -File .\scripts\install-desktop-shortcut.ps1 -TargetDir "D:\game\PCL-Warband"
-```
-
-> 上游原本是 VS2015+ 老式 vbproj，本仓库把它改成了 SDK 风格（原文件保留为 `Plain Craft Launcher 2.vbproj.legacy` 以便对照），并补齐了老式项目里手写的 `Import`、`Resource`、`None` 项，所以 `dotnet build` 能直接编出 WPF 程序。
+`cargo build` 和 `cargo test` 都需要这套 binutils（`cargo check` 不需要）。
 
 ## 使用
 
-1. 打开启动器 → 顶部「战团」标签（默认页）。
-2. 「自动检测」定位游戏目录（也可手动「浏览…」）。
-3. 选模块 → 选运行时（x64 推荐）→ 需要的话勾「跳过开场动画」、填附加参数。
-4. 点「启动游戏」。下方「启动前体检」会先给出检查项，出问题点「崩溃速诊」看日志结论。
-5. 想调画面/性能：页面下半部分「WSE2 性能配置」直接改 `rgl_config.ini`，或先套一个预设。
+1. 打开 `pcl-warband.exe` → 「战团」页（默认）。
+2. 填 / 自动检测游戏目录，点「加载」。
+3. 选模块、选运行目标（x64 推荐）、按需改附加参数，点「启动游戏」。
+4. 「启动前体检」里可看体检结果；「崩溃速诊」读日志尾部并给结论。
+5. 「WSE2 性能配置」展开后修改数值、点预设或「保存配置」。
+6. 顶部「下载」页：粘贴直链、选保存目录、线程数后「开始下载」；断点元数据在目标文件旁的 `.pwl.json`。
+7. 顶部「下载」可切换回「战团」；窗口有滚动条，较小的屏幕上往下滚即可看到体检、诊断和配置。
 
-## 配置文件位置
+### 路径
 
 | 内容 | 路径 |
 |---|---|
-| 启动器自身设置 | `<程序目录>\PCL\Setup.ini`（由 PCL 框架管理） |
-| 本页面新增设置 | `%APPDATA%\PCL Warband\warband.txt` |
-| WSE2 运行配置 | `文档\Mount&Blade Warband WSE2\rgl_config.ini` |
-| 配置备份 | 同目录 `rgl_config.ini.bak_yyyyMMdd_HHmmss`（保留最近 10 份） |
-| 游戏日志 | `<游戏目录>\rgl_log.txt`、`Logs\` |
+| 启动器设置（与旧版共用） | `%APPDATA%\PCL Warband\warband.txt` |
+| 自定义模块预览图 | `%APPDATA%\PCL Warband\previews\` |
+| WSE2 配置 | `文档\Mount&Blade Warband WSE2\rgl_config.ini` |
+| 配置备份 | 同目录 `rgl_config.ini.bak_yyyyMMdd_HHmmss` |
+| 日志 | `<游戏目录>\rgl_log.txt` |
 
-## 相对上游的改动
+### 命令行（无界面）
 
-见 [CHANGES-WARBAND.md](CHANGES-WARBAND.md)，一句话概括：新增 3 个文件（`Modules\Warband\ModWarband.vb`、`Pages\PageWarband\*`）、改 4 个上游文件（`FormMain.xaml(.vb)`、`Modules\ModMain.vb`、项目文件），其余源码未动。
+```text
+pcl-warband.exe --warband-launch                 按 warband.txt 里的设置启动一次
+pcl-warband.exe --warband-download <url> [目录]  下载到指定目录（默认 <游戏目录>\Modules）
+pcl-warband.exe --warband-install-wse2 [目录]    安装内置 WSE2（默认用设置里的游戏目录）
+pcl-warband.exe --version
+pcl-warband.exe --help
+```
 
-## 常见问题
+退出码：`0` 成功，`1` 执行失败，`2` 参数错误。发布版是 Windows GUI 子系统；从终端调用时会附着到父控制台打印输出。
 
-- **点启动没反应 / 一闪而过**：先看「崩溃速诊」。WSE2 用 `WSE2 Mutex` 做单实例，残留进程会挡住启动，任务管理器结束 `mb_warband_wse2*.exe` 后重试。
-- **x86 崩溃、x64 正常**：x86 构建没有 LARGEADDRESSAWARE，堆到 2GB 就会以 `0xE0000006` 结束；战团大型 mod 的 `Resource` 动辄数 GB，请用 x64。
-- **启动就报致命错误、日志里有 `Unable to find ... mesh`**：模块资源不完整（常见于面部/头部网格），Steam 验证文件完整性或重新解压该模块。
-- **提示没有 module.ini**：`Modules\<文件夹>` 下必须有 `module.ini`，否则不是有效模块。
-- **这是不是修改了游戏文件？** 不是。启动器只调用 WSE2 的 exe，并读写 `rgl_config.ini`（带备份）。
+还有两个给测试/便携模式用的环境变量：`PCL_WARBAND_DATA_DIR` 重定向数据目录，`PCL_WARBAND_CONFIG_DIR` 重定向 WSE2 配置目录。
 
-## 免责声明
+## 测试
 
-本程序按上游许可与 MIT 精神开源，**使用风险自负**；联机服务器是否允许使用 WSE2 请以该服务器规则为准。本项目不联网、不收集遥测，也不会修改存档。
+```powershell
+. .\scripts\dev-env.ps1
+cargo test --lib
+cargo test --test download_engine
+```
 
-## 致谢
+测试覆盖：设置读写、Steam `libraryfolders.vdf` 解析、`module.ini` 解析、WSE2 参数拼装、体检 / 诊断、配置读写与备份、预制预设、WSE2 载荷安装与备份、预览图查找、MOD 库、下载元数据、Range 分片、暂停恢复、取消清理、zip-slip 防护等。
 
-- [PCL2](https://github.com/Hex-Dragon/PCL2) —— 龙腾猫跃（界面、主题、设置与更新框架全部来自上游）
-- [WSE2](https://github.com/Swyter/wse2) —— Swyter 及贡献者
-- [MeloongCore](https://github.com/Meloong-Git/MeloongCore) —— 上游依赖库（Apache-2.0）
-- 《骑马与砍杀》系列版权归 TaleWorlds Entertainment 所有
+## 与原版的关系
+
+- 本仓库的 `rust-rewrite` 分支是 `WWL221/PCL-Warband` 的 **Rust 重写**：父提交是原版 `master`，并在此之上用 Rust 工程替换了原 VB.NET 文件；原版实现仍可从 `master` 查看，没有逐行翻译 WPF 代码。
+- 设置文件名、`warband.txt` 格式、`.pwl.json` 分片元数据、`rgl_config.ini` 备份命名、WSE2 命令行 / 载荷文件清单等均按原版保留；旧版已有的下载进度元数据也可接着用。
+- 相对原版顺手修掉的几个问题：预设不再被旧输入框值覆盖；非 206 的 Range 响应不再被误写入分片；合并前核对总大小；解压前做 zip-slip 校验；WSE2 zip 只按白名单文件名安装。
+- [LICENSE](LICENSE) 是原仓库的 MIT 许可；[LICENCE](LICENCE) 是原仓库保留的 PCL 分发 / 合理使用声明。界面与「PCL 战团版」名字来自原项目，本作与 PCL 官方、TaleWorlds、WSE2 作者均无关联。
+
+## 源码结构
+
+| 文件 | 作用 |
+|---|---|
+| `src/app.rs` | eframe / egui 界面：战团页、下载页、状态机 |
+| `src/theme.rs` | 蓝白配色、中文字体加载、卡片样式 |
+| `src/warband.rs` | 游戏定位、模块扫描、参数拼装、启动、体检、崩溃速诊 |
+| `src/config.rs` | `rgl_config.ini` 读写、备份、16 个旋钮、3 套预设 |
+| `src/wse2.rs` | 内置 WSE2 载荷、安装、zip 安装 |
+| `src/download.rs` | 多线程分片 / 断点续传 / 解压 |
+| `src/settings.rs` | `warband.txt` |
+| `src/art.rs` / `src/mod_library.rs` | 模块预览图、MOD 搜索链接库 |
+| `src/cli.rs` / `src/console.rs` | 命令行开关与父控制台附着 |
+| `src/util.rs` | 格式化、原子替换、URL 编码等 |
+
+## 限制
+
+- 只支持 Windows。
+- 界面和旧版一样只显示 x86 / x64 两种客户端；核心里的专用服务器运行时枚举仍在（供库调用 / 旧设置读取），但 UI 没有入口。
+- 自动化测试覆盖核心逻辑，界面做过真实窗口截图验收；实际启动游戏未在开发机验证（本机没有安装 Warband）。启动成功与否需要你在有游戏的机器上确认。
+- 内置载荷为原仓库的 `Resources\wse2-payload.zip`（SHA-256 `E4FDA86E...B049A300`），是原版随包带的 WSE2 构建。
+- Release 未签名，Windows 可能弹 SmartScreen；下载器只支持 HTTP(S) 直链，不解析网盘分享页。
