@@ -8,7 +8,9 @@
 
 ![下载页](docs/screenshot-download.png)
 
-<sub>截图使用本机真实 1257AD 模块演示（`E:\骑马与砍杀\骑砍mod\Modules\1257AD`，扫描到 18 个模块）。演示时用「一键安装 WSE2」把运行时装到了上级目录 `E:\骑马与砍杀\骑砍mod`；该目录只有 Modules，不是完整游戏安装。</sub>
+![1257AD 主菜单](docs/screenshot-1257ad-menu.png)
+
+<sub>战团页 / 下载页截图来自本机真实安装（《骑马与砍杀：战团》1.174 + WSE2 1.1.4.8 + 1257AD 工作副本，共 7 个模块）。`E:\骑马与砍杀\骑砍mod` 只是 mod 库，不是游戏目录；演示时把 1257AD 复制进游戏 `Modules` 并用 `--warband-launch` 实测进入 1257AD 主菜单（见第三张图）。</sub>
 
 ## 这是什么
 
@@ -27,10 +29,10 @@
 - **游戏目录**：读 Steam 注册表 → `libraryfolders.vdf` → 固定盘符兜底自动定位 `steamapps\common\MountBlade Warband`，也可以「浏览…」手动选。
 - **模块扫描**：遍历 `Modules\*`，解析 `module.ini` 的 `module_name` / 兼容版本，统计 `Resource` 体积；支持模块预览图（`preview / module_preview / art / logo / main`）并允许「更换图片 / 清除」自定义图片。
 - **WSE2 启动**：与 WSE2 官方启动器一致的命令行；`--module` 放最后、模块名不加引号（WSE2 的解析器不剥引号）。工作目录为游戏根目录，附加参数按原样追加。界面提供 x86 / x64 两档，和旧版一致。
-- **启动前体检**：核对游戏目录、exe、`steam_appid.txt`（48700）、WSE2 依赖 DLL、模块 `module.ini`、32 位 2GB 内存风险、≥512MB 的异常 `.brf`、WSE2 配置是否存在等。
+- **启动前体检**：核对游戏目录、exe、`steam_appid.txt`（48700）、WSE2 运行库（含 Lua / VC / FMOD / Steam / `core_physics_materials`）、模块 `module.ini`、32 位 2GB 内存风险、≥512MB 的异常 `.brf`、WSE2 配置是否存在等。
 - **崩溃速诊**：读 `rgl_log.txt` 末尾 400 行，按内存耗尽 / 缺网格 / 物理碰撞 / 版本不匹配等已知特征给出结论。
 - **WSE2 配置中心**：16 个关键项（纹理、MSAA、阴影、尸体数量、物理线程、FXAA、声音……）+ 低配 / 均衡 / 高画质三套预设；写前自动备份（保留最近 10 份），临时文件原子替换。
-- **内置 WSE2 载荷**：`assets/wse2-payload.zip` 里带 4 个 exe + 2 个 DLL；「一键安装 WSE2」释放到游戏目录，已有的同名文件备份为 `*.bak_pwl_<时间戳>`。也支持从本地 zip 安装（只认白名单里的 6 个文件名，不信任 zip 路径）。
+- **内置 WSE2 载荷**：`assets/wse2-payload.zip` 是 WSE2 1.1.4.8 运行库（4 个 exe、Lua / VC / FMOD / Steam DLL、FXAA / postFX、`steam_appid.txt`、`CommonRes/core_physics_materials.brf`，共 15 项）；「一键安装 WSE2」释放到游戏目录，已有同名文件备份为 `*.bak_pwl_<时间戳>`。也支持从本地 zip 安装（只按白名单文件名取文件、写到固定相对路径，不信任 zip 自带的路径）。
 - **下载器**：HTTP/HTTPS 直链多线程分片（最多 16 线程）、`Range` 探测、`.pwl.json` 元数据、原地断点续传（退出启动器后仍可继续）；支持暂停 / 继续 / 取消 / 打开位置，完成后可选解压 zip。支持网盘分享页识别与提示。
 - **命令行**：沿用原版的 `--warband-*` 开关（见下）。
 - **设置兼容**：直接读写原版的 `%APPDATA%\PCL Warband\warband.txt`，旧设置可以继续用。
@@ -106,7 +108,7 @@ cargo test --test download_engine
 
 - 本仓库的 `rust-rewrite` 分支是 `WWL221/PCL-Warband` 的 **Rust 重写**：父提交是原版 `master`，并在此之上用 Rust 工程替换了原 VB.NET 文件；原版实现仍可从 `master` 查看，没有逐行翻译 WPF 代码。
 - 设置文件名、`warband.txt` 格式、`.pwl.json` 分片元数据、`rgl_config.ini` 备份命名、WSE2 命令行 / 载荷文件清单等均按原版保留；旧版已有的下载进度元数据也可接着用。
-- 相对原版顺手修掉的几个问题：预设不再被旧输入框值覆盖；非 206 的 Range 响应不再被误写入分片；合并前核对总大小；解压前做 zip-slip 校验；WSE2 zip 只按白名单文件名安装。
+- 相对原版顺手修掉的几个问题：预设不再被旧输入框值覆盖；非 206 的 Range 响应不再被误写入分片；合并前核对总大小；解压前做 zip-slip 校验；WSE2 zip 只按白名单文件名安装；内置 WSE2 载荷补全原版缺失的 Lua / VC / FMOD / Steam 运行库与 `core_physics_materials.brf`，干净游戏目录也能直接启动。
 - [LICENSE](LICENSE) 是原仓库的 MIT 许可；[LICENCE](LICENCE) 是原仓库保留的 PCL 分发 / 合理使用声明。界面与「PCL 战团版」名字来自原项目，本作与 PCL 官方、TaleWorlds、WSE2 作者均无关联。
 
 ## 源码结构
@@ -128,6 +130,7 @@ cargo test --test download_engine
 
 - 只支持 Windows。
 - 界面和旧版一样只显示 x86 / x64 两种客户端；核心里的专用服务器运行时枚举仍在（供库调用 / 旧设置读取），但 UI 没有入口。
-- 自动化测试覆盖核心逻辑，界面做过真实窗口截图验收。演示用 1257AD 的真实模块数据（扫描 / 体检 / 预览图）；演示目录只有 Modules、没有完整游戏本体，尝试拉起 WSE2 进程时没有出现窗口，未能确认实际进入 1257AD 主菜单。启动成功与否请在有完整游戏本体的机器上确认。
-- 内置载荷为原仓库的 `Resources\wse2-payload.zip`（SHA-256 `E4FDA86E...B049A300`），是原版随包带的 WSE2 构建。
+- 自动化测试覆盖核心逻辑，界面做过真实窗口截图验收；本机用完整游戏目录 + 1257AD 工作副本实测，`--warband-launch` 能启动 WSE2 并进入 1257AD 主菜单（见上图；只验证到主菜单，未深入游玩）。
+- 内置载荷基于 WSE2 1.1.4.8 官方包整理为 15 个运行文件（SHA-256 `069BC08FE12805F06809D213581EBA0ADB8DE27E677A0EFB03915E2EE8999FD4`）；原仓库的 6 文件载荷在干净游戏目录会因缺 `lua5164.dll` / `core_physics_materials.brf` 等无法启动。
+- 本机 1257AD 源码包不完整：根目录缺 22 个数据文件（实际在其 `备份` 目录里），且缺自定义 `Resource\hair.brf`。演示副本在游戏 `Modules\1257AD`，从 `备份` 恢复缺失数据并把缺失发型名临时映射到自带发型；`骑砍mod` 里的原件没有改动。
 - Release 未签名，Windows 可能弹 SmartScreen；下载器只支持 HTTP(S) 直链，不解析网盘分享页。

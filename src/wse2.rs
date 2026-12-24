@@ -1,13 +1,18 @@
-//! 内置 WSE2 运行时：从内嵌 zip 载荷或本地 zip 安装 6 个文件到游戏目录。
+//! 内置 WSE2 运行时：从内嵌 zip 载荷或本地 zip 安装运行库到游戏目录。
 //!
-//! 与旧版 `ModWarbandRuntime.vb` 对应：
-//! - 载荷 `assets/wse2-payload.zip` 编译期内嵌；
-//! - 只安装六个预期文件名，zip 里的其它文件一律忽略；
-//! - 按 `file_name` 匹配，因此用户 zip 里文件放在子目录也能装；
+//! 在旧版 `ModWarbandRuntime.vb` 的 6 个核心文件之上，补充实际启动 WSE2 所需的
+//! Lua / VC / FMOD / Steam 运行库、FXAA 着色器、`steam_appid.txt` 和
+//! `CommonRes\core_physics_materials.brf`（共 15 项），否则 GDI 干净的游戏目录
+//! 会在启动时依次报 `lua5164.dll` 缺失和 `Failed to load core resource
+//! core_physics_materials`。
+//!
+//! - 载荷 `assets/wse2-payload.zip` 编译期内嵌（WSE2 1.1.4.8 运行库）；
+//! - 只安装白名单里的文件，zip 里的其它文件（PDB、SDK、示例脚本等）一律忽略；
+//! - 按文件名匹配，因此用户 zip 里文件放在子目录也能装；
 //! - 目标已存在时先备份为 `<文件名>.bak_pwl_<yyyyMMdd_HHmmss>` 再覆盖。
 //!
-//! 安全说明：本模块从不按 zip 条目自带的路径落盘，只取条目名的最后一段去匹配
-//! 六个白名单文件名，再写到 `game_path/<白名单文件名>`，因此不存在 zip-slip 路径穿越。
+//! 安全说明：本模块从不按 zip 条目自带的路径落盘，只按白名单里的固定相对路径写到
+//! `game_path` 下，因此不存在 zip-slip 路径穿越。
 
 use std::fs;
 use std::io::{Cursor, Read};
@@ -15,17 +20,26 @@ use std::path::{Path, PathBuf};
 
 use zip::ZipArchive;
 
-/// 内置载荷及 WSE2 安装所需的六个文件（顺序与旧版一致）。
-pub const WSE2_FILES: [&str; 6] = [
+/// 内置载荷及 WSE2 安装所需的文件，前 6 项为旧版核心文件，其余为实际启动必需的运行库。
+pub const WSE2_FILES: [&str; 15] = [
     "mb_warband_wse2.exe",
     "mb_warband_wse2_x64.exe",
     "mb_warband_wse2_dedicated.exe",
     "mb_warband_wse2_dedicated_x64.exe",
     "steam_api_wse2.dll",
     "fmodex_wse2.dll",
+    "lua51.dll",
+    "lua5164.dll",
+    "msvcr120.dll",
+    "fmodex64.dll",
+    "steam_api64.dll",
+    "Fxaa3_11.h",
+    "postFX_WSE2.fx",
+    "steam_appid.txt",
+    "CommonRes\\core_physics_materials.brf",
 ];
 
-/// 编译期内嵌的 WSE2 载荷（zip，六个文件位于根）。
+/// 编译期内嵌的 WSE2 载荷（zip，文件按相对路径位于根）。
 static PAYLOAD: &[u8] = include_bytes!("../assets/wse2-payload.zip");
 
 /// 启动器里是否带了 WSE2 载荷。
@@ -95,7 +109,7 @@ pub fn install_wse2_from_bytes(payload: &[u8], game_path: &Path) -> String {
         Err(e) => return format!("安装失败：{e}"),
     };
 
-    // 先把六个预期文件的内容全部读进内存（同名条目以先出现的为准），
+    // 先把清单里所有文件的内容全部读进内存（同名条目以先出现的为准），
     // 避免压缩包损坏时把游戏目录写到一半。
     let mut contents: Vec<Option<Vec<u8>>> = vec![None; WSE2_FILES.len()];
     for index in 0..archive.len() {
@@ -128,6 +142,13 @@ pub fn install_wse2_from_bytes(payload: &[u8], game_path: &Path) -> String {
             continue;
         };
         let target = game_path.join(name);
+        if let Some(parent) = target.parent() {
+            if !parent.as_os_str().is_empty() && !parent.is_dir() {
+                if let Err(e) = fs::create_dir_all(parent) {
+                    return format!("安装失败：创建目录 {} 失败：{e}", parent.display());
+                }
+            }
+        }
         if target.is_file() {
             let mut backup_os = target.as_os_str().to_os_string();
             backup_os.push(format!(".bak_pwl_{stamp}"));
@@ -174,9 +195,13 @@ fn expected_file_slot(raw_name: &[u8]) -> Option<usize> {
     if base.is_empty() {
         return None;
     }
-    WSE2_FILES
-        .iter()
-        .position(|name| name.as_bytes().eq_ignore_ascii_case(base))
+    WSE2_FILES.iter().position(|name| {
+        let name_base = name
+            .rsplit(|c| c == '/' || c == '\\')
+            .next()
+            .unwrap_or(*name);
+        name_base.as_bytes().eq_ignore_ascii_case(base)
+    })
 }
 
 #[cfg(test)]
@@ -228,9 +253,9 @@ mod tests {
     }
 
     #[test]
-    fn files_constant_matches_old_order() {
+    fn files_constant_extends_old_six_with_runtime_dependencies() {
         assert_eq!(
-            WSE2_FILES,
+            WSE2_FILES[..6],
             [
                 "mb_warband_wse2.exe",
                 "mb_warband_wse2_x64.exe",
@@ -240,6 +265,20 @@ mod tests {
                 "fmodex_wse2.dll",
             ]
         );
+        for extra in [
+            "lua51.dll",
+            "lua5164.dll",
+            "msvcr120.dll",
+            "fmodex64.dll",
+            "steam_api64.dll",
+            "Fxaa3_11.h",
+            "postFX_WSE2.fx",
+            "steam_appid.txt",
+            "CommonRes\\core_physics_materials.brf",
+        ] {
+            assert!(WSE2_FILES.contains(&extra), "missing {extra}");
+        }
+        assert_eq!(WSE2_FILES.len(), 15);
         assert!(has_bundled_wse2());
     }
 
@@ -266,31 +305,33 @@ mod tests {
         let game = TempDir::new("partial");
         fs::write(game.path().join("mb_warband_wse2.exe"), b"MZ").unwrap();
         let missing = wse2_missing(game.path());
-        assert_eq!(missing.len(), 5);
+        assert_eq!(missing.len(), WSE2_FILES.len() - 1);
         assert_eq!(
             missing,
-            [
-                "mb_warband_wse2_x64.exe",
-                "mb_warband_wse2_dedicated.exe",
-                "mb_warband_wse2_dedicated_x64.exe",
-                "steam_api_wse2.dll",
-                "fmodex_wse2.dll",
-            ]
+            WSE2_FILES[1..]
+                .iter()
+                .map(|s| s.to_string())
+                .collect::<Vec<_>>()
         );
         let status = wse2_status_text(game.path());
         assert_eq!(
             status,
-            "缺少 5 个文件：mb_warband_wse2_x64.exe、mb_warband_wse2_dedicated.exe、mb_warband_wse2_dedicated_x64.exe、steam_api_wse2.dll、fmodex_wse2.dll"
+            format!(
+                "缺少 {} 个文件：{}",
+                WSE2_FILES.len() - 1,
+                WSE2_FILES[1..].join("、")
+            )
         );
     }
 
     #[test]
-    fn install_payload_installs_all_six() {
+    fn install_payload_installs_all_runtime_files() {
         let game = TempDir::new("payload");
         let report = install_wse2_from_bytes(PAYLOAD, game.path());
         assert!(
             report.contains(&format!(
-                "已安装 6 个 WSE2 文件到：{}",
+                "已安装 {} 个 WSE2 文件到：{}",
+                WSE2_FILES.len(),
                 game.path().display()
             )),
             "{report}"
@@ -300,14 +341,30 @@ mod tests {
         assert_eq!(report.lines().count(), 2);
 
         assert!(wse2_missing(game.path()).is_empty());
-        assert_eq!(wse2_status_text(game.path()), "WSE2 已就绪（6 个文件齐全）");
+        assert_eq!(
+            wse2_status_text(game.path()),
+            format!("WSE2 已就绪（{} 个文件齐全）", WSE2_FILES.len())
+        );
         for name in WSE2_FILES {
             let path = game.path().join(name);
             assert!(path.is_file(), "missing {name}");
             let bytes = fs::read(&path).unwrap();
-            assert!(bytes.len() > 100_000, "{name} too small: {}", bytes.len());
-            assert_eq!(&bytes[..2], b"MZ", "{name} should be a PE file");
+            assert!(!bytes.is_empty(), "{name} is empty");
+            if name.ends_with(".exe") || name.ends_with(".dll") {
+                assert!(bytes.len() > 100_000, "{name} too small: {}", bytes.len());
+                assert_eq!(&bytes[..2], b"MZ", "{name} should be a PE file");
+            }
         }
+        assert_eq!(
+            fs::read_to_string(game.path().join("steam_appid.txt")).unwrap(),
+            "48700"
+        );
+        assert!(
+            game.path()
+                .join("CommonRes")
+                .join("core_physics_materials.brf")
+                .is_file()
+        );
     }
 
     #[test]
@@ -317,7 +374,10 @@ mod tests {
         fs::write(&existing, b"old-exe").unwrap();
 
         let report = install_bundled_wse2(game.path());
-        assert!(report.contains("已安装 6 个 WSE2 文件到："), "{report}");
+        assert!(
+            report.contains(&format!("已安装 {} 个 WSE2 文件到：", WSE2_FILES.len())),
+            "{report}"
+        );
         assert!(report.contains("原有文件已备份（"), "{report}");
         assert!(report.contains("mb_warband_wse2.exe"), "{report}");
         assert!(report.contains("仍然缺：无"), "{report}");
@@ -358,6 +418,7 @@ mod tests {
         let zip_bytes = build_zip(&[
             ("WSE2/mb_warband_wse2.exe", b"MZ-short-version"),
             ("WSE2/steam_api_wse2.dll", b"MZ-steam"),
+            ("nested/CommonRes/core_physics_materials.brf", b"brf-v1"),
         ]);
         let zip_path = root.path().join("custom.zip");
         fs::write(&zip_path, &zip_bytes).unwrap();
@@ -375,9 +436,9 @@ mod tests {
         );
 
         let report = install_wse2_from_zip(&zip_path, &game);
-        assert!(report.contains("已安装 2 个 WSE2 文件到："), "{report}");
+        assert!(report.contains("已安装 3 个 WSE2 文件到："), "{report}");
         assert!(
-            report.contains("仍然缺：mb_warband_wse2_x64.exe、mb_warband_wse2_dedicated.exe、mb_warband_wse2_dedicated_x64.exe、fmodex_wse2.dll"),
+            report.contains("仍然缺：mb_warband_wse2_x64.exe、"),
             "{report}"
         );
         assert_eq!(
@@ -388,12 +449,22 @@ mod tests {
             fs::read(game.join("steam_api_wse2.dll")).unwrap(),
             b"MZ-steam"
         );
+        assert_eq!(
+            fs::read(game.join("CommonRes").join("core_physics_materials.brf")).unwrap(),
+            b"brf-v1"
+        );
         assert!(
             !game.join("WSE2").exists(),
-            "subdirectory must not be created"
+            "user zip path must not be created"
         );
-        assert_eq!(wse2_missing(&game).len(), 4);
-        assert!(wse2_status_text(&game).starts_with("缺少 4 个文件："));
+        assert!(
+            !game.join("nested").exists(),
+            "user zip path must not be created"
+        );
+        assert_eq!(wse2_missing(&game).len(), WSE2_FILES.len() - 3);
+        assert!(
+            wse2_status_text(&game).starts_with(&format!("缺少 {} 个文件：", WSE2_FILES.len() - 3))
+        );
     }
 
     #[test]
@@ -458,7 +529,11 @@ mod tests {
         assert_eq!(fs::read_dir(game.path()).unwrap().count(), 0);
         assert_eq!(
             wse2_status_text(game.path()),
-            "缺少 6 个文件：mb_warband_wse2.exe、mb_warband_wse2_x64.exe、mb_warband_wse2_dedicated.exe、mb_warband_wse2_dedicated_x64.exe、steam_api_wse2.dll、fmodex_wse2.dll"
+            format!(
+                "缺少 {} 个文件：{}",
+                WSE2_FILES.len(),
+                WSE2_FILES.join("、")
+            )
         );
     }
 }

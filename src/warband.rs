@@ -523,24 +523,19 @@ pub fn preflight(
         )
     });
 
-    let has_steam = game_path.join("steam_api_wse2.dll").is_file();
-    let has_fmod = game_path.join("fmodex_wse2.dll").is_file();
-    items.push(if has_steam && has_fmod {
+    let missing_wse2 = crate::wse2::wse2_missing(game_path);
+    items.push(if missing_wse2.is_empty() {
         check(
             CheckLevel::Ok,
-            "WSE2 依赖：steam_api_wse2.dll / fmodex_wse2.dll 均存在",
+            format!(
+                "WSE2 依赖：{} 个运行时文件齐全（含 Lua / VC / FMOD / core_physics_materials）",
+                crate::wse2::WSE2_FILES.len()
+            ),
         )
     } else {
-        let mut missing = Vec::new();
-        if !has_steam {
-            missing.push("steam_api_wse2.dll");
-        }
-        if !has_fmod {
-            missing.push("fmodex_wse2.dll");
-        }
         check(
             CheckLevel::Warn,
-            format!("WSE2 依赖：缺少 {}", missing.join(" ")),
+            format!("WSE2 依赖：缺少 {}", missing_wse2.join(" ")),
         )
     });
 
